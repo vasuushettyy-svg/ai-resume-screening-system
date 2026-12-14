@@ -3,6 +3,7 @@ package com.resumescreening.config;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,6 +14,7 @@ import java.nio.file.Paths;
  * Application storage and runtime configuration.
  */
 @Configuration
+@Profile("local")
 public class AppConfig {
 
     @Value("${app.storage.upload-dir:./data/uploads}")

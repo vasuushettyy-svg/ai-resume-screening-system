@@ -26,6 +26,7 @@ data/photos/
 data/test_resume_screening.db
 
 data/resume_screening.db
+supabase-migration-report.json
 project_dump.txt
 
 .maven-home/

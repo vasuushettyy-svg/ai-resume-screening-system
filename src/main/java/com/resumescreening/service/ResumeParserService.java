@@ -1,7 +1,8 @@
 package com.resumescreening.service;
 
-import com.resumescreening.config.AppConfig;
 import com.resumescreening.model.Candidate;
+import com.resumescreening.storage.ObjectStorageService;
+import com.resumescreening.storage.StorageBuckets;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -22,8 +23,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.ByteArrayOutputStream;
 import java.time.Year;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -50,22 +50,26 @@ public class ResumeParserService {
             "(?i)(19\\d{2}|20\\d{2})\\s*[\\-–—to]+\\s*(19\\d{2}|20\\d{2}|present|current|till\\s+date)"
     );
 
-    private final AppConfig appConfig;
+    private final ObjectStorageService objectStorage;
     private final SkillDictionary skillDictionary;
     private final NlpFeatureService nlpFeatureService;
     private final JsonUtil jsonUtil;
 
-    public ResumeParserService(AppConfig appConfig,
+    public ResumeParserService(ObjectStorageService objectStorage,
                                SkillDictionary skillDictionary,
                                NlpFeatureService nlpFeatureService,
                                JsonUtil jsonUtil) {
-        this.appConfig = appConfig;
+        this.objectStorage = objectStorage;
         this.skillDictionary = skillDictionary;
         this.nlpFeatureService = nlpFeatureService;
         this.jsonUtil = jsonUtil;
     }
 
     public Candidate parseAndBuildCandidate(MultipartFile file) throws IOException {
+        return parseAndBuildCandidate(file, null);
+    }
+
+    public Candidate parseAndBuildCandidate(MultipartFile file, Long ownerId) throws IOException {
         String originalFilename = Objects.requireNonNullElse(file.getOriginalFilename(), "resume");
         String lower = originalFilename.toLowerCase(Locale.ROOT);
         byte[] bytes = file.getBytes();
@@ -79,32 +83,25 @@ public class ResumeParserService {
             throw new IllegalArgumentException("Unsupported file format for '" + originalFilename + "'. Only PDF and DOCX are supported.");
         }
 
-        // Persist original resume file
-        String storedFileName = UUID.randomUUID() + "_" + originalFilename.replaceAll("[^a-zA-Z0-9._-]", "_");
-        Path storedPath = appConfig.getUploadPath().resolve(storedFileName);
-        Files.write(storedPath, bytes);
-
         String extractedText;
-        String photoPath = null;
+        byte[] extractedPhoto = null;
 
         if ("PDF".equals(fileType)) {
             extractedText = Objects.requireNonNullElse(extractTextFromPdf(bytes), "");
             if (extractedText.trim().length() < 15) {
-                Files.deleteIfExists(storedPath);
                 throw new IllegalArgumentException(
                         "No readable text could be extracted from '" + originalFilename
                         + "'. Scanned image-only or blank PDFs are not supported; please upload a text-based PDF or DOCX.");
             }
-            photoPath = extractPhotoFromPdf(bytes);
+            extractedPhoto = extractPhotoFromPdf(bytes);
         } else {
             extractedText = Objects.requireNonNullElse(extractTextFromDocx(bytes), "");
             if (extractedText.trim().length() < 15) {
-                Files.deleteIfExists(storedPath);
                 throw new IllegalArgumentException(
                         "No readable text could be extracted from '" + originalFilename
                         + "'. Please upload a non-empty DOCX resume.");
             }
-            photoPath = extractPhotoFromDocx(bytes);
+            extractedPhoto = extractPhotoFromDocx(bytes);
         }
 
         // Fairness safeguard: strip sensitive demographic lines before storage and NLP analysis
@@ -122,13 +119,29 @@ public class ResumeParserService {
         List<String> skills = skillDictionary.extractSkills(sanitizedText);
         double estimatedYears = estimateExperienceYears(workExperience.isBlank() ? sanitizedText : workExperience);
 
+        String ownerFolder = ownerId == null ? "legacy-unassigned" : "users/" + ownerId;
+        String candidateToken = UUID.randomUUID().toString();
+        String resumeKey = ownerFolder + "/" + candidateToken + "/resume." + fileType.toLowerCase(Locale.ROOT);
+        String resumeReference = objectStorage.store(StorageBuckets.RESUMES, resumeKey, bytes,
+                "PDF".equals(fileType) ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        String photoReference = null;
+        try {
+            if (extractedPhoto != null) {
+                photoReference = objectStorage.store(StorageBuckets.CANDIDATE_PHOTOS,
+                        ownerFolder + "/" + candidateToken + "/embedded-photo.png", extractedPhoto, "image/png");
+            }
+        } catch (IOException | RuntimeException e) {
+            try { objectStorage.delete(StorageBuckets.RESUMES, resumeReference); } catch (IOException | RuntimeException cleanupFailure) { e.addSuppressed(cleanupFailure); }
+            throw e;
+        }
+
         Candidate candidate = new Candidate();
         candidate.setFullName(candidateName);
         candidate.setOriginalFileName(originalFilename);
         candidate.setFileType(fileType);
-        candidate.setFilePath(storedPath.toString());
-        candidate.setPhotoPath(photoPath);
-        candidate.setHasPhoto(photoPath != null);
+        candidate.setFilePath(resumeReference);
+        candidate.setPhotoPath(photoReference);
+        candidate.setHasPhoto(photoReference != null);
         candidate.setRawText(sanitizedText);
         candidate.setEducation(education);
         candidate.setSkillsJson(jsonUtil.toJson(skills));
@@ -147,7 +160,7 @@ public class ResumeParserService {
         }
     }
 
-    private String extractPhotoFromPdf(byte[] bytes) {
+    private byte[] extractPhotoFromPdf(byte[] bytes) {
         try (PDDocument document = Loader.loadPDF(bytes)) {
             BufferedImage best = null;
             long bestArea = 0;
@@ -167,7 +180,7 @@ public class ResumeParserService {
                     }
                 }
             }
-            if (best != null) return saveBufferedImage(best);
+            if (best != null) return encodePng(best);
         } catch (Exception e) {
             log.debug("No extractable profile photograph found in PDF: {}", e.getMessage());
         }
@@ -181,7 +194,7 @@ public class ResumeParserService {
         }
     }
 
-    private String extractPhotoFromDocx(byte[] bytes) {
+    private byte[] extractPhotoFromDocx(byte[] bytes) {
         try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(bytes))) {
             List<XWPFPictureData> pictures = doc.getAllPictures();
             BufferedImage best = null;
@@ -194,7 +207,7 @@ public class ResumeParserService {
                     bestArea = (long) buffered.getWidth() * buffered.getHeight();
                 }
             }
-            if (best != null) return saveBufferedImage(best);
+            if (best != null) return encodePng(best);
         } catch (Exception e) {
             log.debug("No extractable profile photograph found in DOCX: {}", e.getMessage());
         }
@@ -211,11 +224,11 @@ public class ResumeParserService {
         return ratio >= 0.5 && ratio <= 1.35;
     }
 
-    private String saveBufferedImage(BufferedImage image) throws IOException {
-        String filename = "photo_" + UUID.randomUUID() + ".png";
-        Path outPath = appConfig.getPhotoPath().resolve(filename);
-        ImageIO.write(image, "png", outPath.toFile());
-        return outPath.toString();
+    private byte[] encodePng(BufferedImage image) throws IOException {
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            ImageIO.write(image, "png", out);
+            return out.toByteArray();
+        }
     }
 
     private String sanitizeSensitiveAttributes(String text) {

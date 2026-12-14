@@ -9,12 +9,12 @@ import com.resumescreening.repository.CandidateRepository;
 import com.resumescreening.repository.JobDescriptionRepository;
 import com.resumescreening.repository.ScreeningHistoryRepository;
 import com.resumescreening.repository.ScreeningResultRepository;
+import com.resumescreening.storage.ObjectStorageService;
+import com.resumescreening.storage.StorageBuckets;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.*;
 
 /**
@@ -34,6 +34,7 @@ public class ScreeningService {
     private final SemanticSimilarityService semanticSimilarityService;
     private final WekaScoringService wekaScoringService;
     private final JsonUtil jsonUtil;
+    private final ObjectStorageService objectStorage;
 
     public ScreeningService(CandidateRepository candidateRepository,
                             JobDescriptionRepository jobDescriptionRepository,
@@ -42,7 +43,8 @@ public class ScreeningService {
                             NlpFeatureService nlpFeatureService,
                             SemanticSimilarityService semanticSimilarityService,
                             WekaScoringService wekaScoringService,
-                            JsonUtil jsonUtil) {
+                            JsonUtil jsonUtil,
+                            ObjectStorageService objectStorage) {
         this.candidateRepository = candidateRepository;
         this.jobDescriptionRepository = jobDescriptionRepository;
         this.screeningResultRepository = screeningResultRepository;
@@ -51,6 +53,7 @@ public class ScreeningService {
         this.semanticSimilarityService = semanticSimilarityService;
         this.wekaScoringService = wekaScoringService;
         this.jsonUtil = jsonUtil;
+        this.objectStorage = objectStorage;
     }
 
     @Transactional
@@ -298,7 +301,8 @@ public class ScreeningService {
         dto.setJobTitle(jd.getTitle());
         dto.setCandidateId(c.getId());
         dto.setCandidateName(c.getFullName());
-        boolean photoAvailable = c.isHasPhoto() && c.getPhotoPath() != null && Files.isRegularFile(Paths.get(c.getPhotoPath()));
+        boolean photoAvailable = c.isHasPhoto() && c.getPhotoPath() != null
+                && objectStorage.exists(StorageBuckets.CANDIDATE_PHOTOS, c.getPhotoPath());
         dto.setHasPhoto(photoAvailable);
         dto.setPhotoUrl(photoAvailable ? "/api/candidates/" + c.getId() + "/photo" : null);
         dto.setEducation(c.getEducation());

@@ -61,11 +61,6 @@ public class JobDescriptionService {
                 .toList();
     }
 
-    public JobDescription getEntity(Long id) {
-        return jobDescriptionRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Job description not found: " + id));
-    }
-
     public JobDescriptionDto toDto(JobDescription jd) {
         JobDescriptionDto dto = new JobDescriptionDto();
         dto.setId(jd.getId());

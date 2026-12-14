@@ -4,7 +4,6 @@ import com.resumescreening.dto.LoginRequest;
 import com.resumescreening.dto.RegisterRequest;
 import com.resumescreening.model.User;
 import com.resumescreening.repository.UserRepository;
-import com.resumescreening.service.LegacyDataClaim;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -28,10 +27,9 @@ public class AuthController {
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final AuthenticationManager authenticationManager;
-    private final LegacyDataClaim legacyDataClaim;
 
-    public AuthController(UserRepository users, PasswordEncoder encoder, AuthenticationManager authenticationManager, LegacyDataClaim legacyDataClaim) {
-        this.users = users; this.encoder = encoder; this.authenticationManager = authenticationManager; this.legacyDataClaim = legacyDataClaim;
+    public AuthController(UserRepository users, PasswordEncoder encoder, AuthenticationManager authenticationManager) {
+        this.users = users; this.encoder = encoder; this.authenticationManager = authenticationManager;
     }
 
     @PostMapping("/register")
@@ -44,12 +42,6 @@ public class AuthController {
         if (users.existsByUsernameIgnoreCase(request.username())) throw new ResponseStatusException(HttpStatus.CONFLICT, "This username is already taken");
         User user = new User(); user.setName(request.username()); user.setUsername(request.username()); user.setEmail(email);
         user.setPasswordHash(encoder.encode(request.password())); users.save(user);
-        if (users.count() == 1) {
-            // Preserve records from the application's previous single-user version.
-            // Only the first registered account can claim these legacy rows.
-            // Repositories are injected through the migration helper below.
-            legacyDataClaim.claim(user);
-        }
         return userResponse(user);
     }
 

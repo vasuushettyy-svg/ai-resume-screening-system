@@ -7,18 +7,16 @@ import com.resumescreening.repository.ScreeningResultRepository;
 import com.resumescreening.service.JsonUtil;
 import com.resumescreening.service.ResumeParserService;
 import com.resumescreening.service.CurrentUser;
-import com.resumescreening.config.AppConfig;
-import org.springframework.core.io.Resource;
-import org.springframework.core.io.UrlResource;
+import com.resumescreening.storage.ObjectStorageService;
+import com.resumescreening.storage.StorageBuckets;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -33,24 +31,25 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/candidates")
 public class CandidateController {
+    private static final Logger log = LoggerFactory.getLogger(CandidateController.class);
 
     private final CandidateRepository candidateRepository;
     private final ScreeningResultRepository screeningResultRepository;
     private final ResumeParserService resumeParserService;
     private final JsonUtil jsonUtil;
     private final CurrentUser currentUser;
-    private final AppConfig appConfig;
+    private final ObjectStorageService objectStorage;
 
     public CandidateController(CandidateRepository candidateRepository,
                                ScreeningResultRepository screeningResultRepository,
                                ResumeParserService resumeParserService,
-                               JsonUtil jsonUtil, CurrentUser currentUser, AppConfig appConfig) {
+                               JsonUtil jsonUtil, CurrentUser currentUser, ObjectStorageService objectStorage) {
         this.candidateRepository = candidateRepository;
         this.screeningResultRepository = screeningResultRepository;
         this.resumeParserService = resumeParserService;
         this.jsonUtil = jsonUtil;
         this.currentUser = currentUser;
-        this.appConfig = appConfig;
+        this.objectStorage = objectStorage;
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -60,16 +59,24 @@ public class CandidateController {
         }
         List<CandidateDto> uploaded = new ArrayList<>();
         java.util.Set<String> batchHashes = new java.util.HashSet<>();
+        var owner = currentUser.require();
         for (MultipartFile file : files) {
             if (!file.isEmpty()) {
-                Long ownerId = currentUser.require().getId();
+                Long ownerId = owner.getId();
                 String digest = sha256(file.getBytes());
                 if (!batchHashes.add(digest) || candidateRepository.existsByOwnerIdAndResumeSha256(ownerId, digest))
                     throw new IllegalStateException("This resume has already been uploaded to your account.");
-                Candidate parsed = resumeParserService.parseAndBuildCandidate(file);
-                parsed.setOwner(currentUser.require());
+                Candidate parsed = resumeParserService.parseAndBuildCandidate(file, ownerId);
+                parsed.setOwner(owner);
                 parsed.setResumeSha256(digest);
-                Candidate saved = candidateRepository.save(parsed);
+                Candidate saved;
+                try {
+                    saved = candidateRepository.save(parsed);
+                } catch (RuntimeException e) {
+                    deleteQuietly(StorageBuckets.RESUMES, parsed.getFilePath());
+                    deleteQuietly(StorageBuckets.CANDIDATE_PHOTOS, parsed.getPhotoPath());
+                    throw e;
+                }
                 uploaded.add(toDto(saved));
             }
         }
@@ -92,21 +99,18 @@ public class CandidateController {
     }
 
     @GetMapping("/{id}/photo")
-    public ResponseEntity<Resource> getCandidatePhoto(@PathVariable Long id) throws IOException {
+    public ResponseEntity<byte[]> getCandidatePhoto(@PathVariable Long id) throws IOException {
         Candidate candidate = candidateRepository.findByIdAndOwnerId(id, currentUser.require().getId())
                 .orElseThrow(() -> new IllegalArgumentException("Candidate not found: " + id));
         if (!candidate.isHasPhoto() || candidate.getPhotoPath() == null) {
             return ResponseEntity.notFound().build();
         }
-        Path photoPath = Paths.get(candidate.getPhotoPath());
-        if (!Files.exists(photoPath)) {
+        if (!objectStorage.exists(StorageBuckets.CANDIDATE_PHOTOS, candidate.getPhotoPath())) {
             return ResponseEntity.notFound().build();
         }
-        Resource resource = new UrlResource(photoPath.toUri());
-        String contentType = Files.probeContentType(photoPath);
         return ResponseEntity.ok()
-                .contentType(contentType != null && contentType.startsWith("image/") ? MediaType.parseMediaType(contentType) : MediaType.IMAGE_PNG)
-                .body(resource);
+                .contentType(MediaType.IMAGE_PNG)
+                .body(objectStorage.read(StorageBuckets.CANDIDATE_PHOTOS, candidate.getPhotoPath()));
     }
 
     @PostMapping(value = "/{id}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -118,13 +122,25 @@ public class CandidateController {
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(file.getBytes()));
         if (image == null || !isSuitablePortrait(image))
             throw new IllegalArgumentException("Choose a portrait image at least 40 by 40 pixels with a portrait or near-square shape.");
-        Path savedPath = appConfig.getPhotoPath()
-                .resolve("manual_" + UUID.randomUUID() + ".png");
-        Files.createDirectories(savedPath.getParent());
-        ImageIO.write(image, "png", savedPath.toFile());
-        deleteQuietly(candidate.getPhotoPath());
-        candidate.setPhotoPath(savedPath.toString()); candidate.setHasPhoto(true);
-        return toDto(candidateRepository.save(candidate));
+        String key = "users/" + currentUser.require().getId() + "/candidates/" + id + "/manual-" + UUID.randomUUID() + ".png";
+        byte[] png;
+        try (var out = new java.io.ByteArrayOutputStream()) {
+            ImageIO.write(image, "png", out);
+            png = out.toByteArray();
+        }
+        String newReference = objectStorage.store(StorageBuckets.CANDIDATE_PHOTOS, key, png, "image/png");
+        String oldReference = candidate.getPhotoPath();
+        candidate.setPhotoPath(newReference);
+        candidate.setHasPhoto(true);
+        Candidate saved;
+        try {
+            saved = candidateRepository.save(candidate);
+        } catch (RuntimeException e) {
+            deleteQuietly(StorageBuckets.CANDIDATE_PHOTOS, newReference);
+            throw e;
+        }
+        if (oldReference != null) deleteQuietly(StorageBuckets.CANDIDATE_PHOTOS, oldReference);
+        return toDto(saved);
     }
 
     private boolean isSuitablePortrait(BufferedImage image) {
@@ -145,17 +161,21 @@ public class CandidateController {
         Candidate candidate = candidateRepository.findByIdAndOwnerId(id, ownerId)
                 .orElseThrow(() -> new IllegalArgumentException("Candidate not found: " + id));
         screeningResultRepository.deleteByCandidateIdAndCandidateOwnerId(id, ownerId);
-        deleteQuietly(candidate.getFilePath());
-        deleteQuietly(candidate.getPhotoPath());
+        String resumeReference = candidate.getFilePath();
+        String photoReference = candidate.getPhotoPath();
         candidateRepository.delete(candidate);
+        deleteQuietly(StorageBuckets.RESUMES, resumeReference);
+        deleteQuietly(StorageBuckets.CANDIDATE_PHOTOS, photoReference);
         return ResponseEntity.ok(Map.of("message", "Candidate deleted successfully"));
     }
 
-    private void deleteQuietly(String pathStr) {
-        if (pathStr == null || pathStr.isBlank()) return;
+    private void deleteQuietly(String bucket, String reference) {
+        if (reference == null || reference.isBlank()) return;
         try {
-            Files.deleteIfExists(Paths.get(pathStr));
-        } catch (IOException ignored) {}
+            objectStorage.delete(bucket, reference);
+        } catch (IOException | RuntimeException e) {
+            log.warn("Could not clean up stored object in bucket {} for reference {}", bucket, reference, e);
+        }
     }
 
     private CandidateDto toDto(Candidate c) {
@@ -164,7 +184,8 @@ public class CandidateController {
         dto.setFullName(c.getFullName());
         dto.setOriginalFileName(c.getOriginalFileName());
         dto.setFileType(c.getFileType());
-        boolean availablePhoto = c.isHasPhoto() && c.getPhotoPath() != null && Files.isRegularFile(Paths.get(c.getPhotoPath()));
+        boolean availablePhoto = c.isHasPhoto() && c.getPhotoPath() != null
+                && objectStorage.exists(StorageBuckets.CANDIDATE_PHOTOS, c.getPhotoPath());
         dto.setHasPhoto(availablePhoto);
         dto.setPhotoUrl(availablePhoto ? "/api/candidates/" + c.getId() + "/photo" : null);
         dto.setEducation(c.getEducation());

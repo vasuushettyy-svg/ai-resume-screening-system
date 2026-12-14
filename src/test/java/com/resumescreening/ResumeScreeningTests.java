@@ -53,6 +53,9 @@ class ResumeScreeningTests {
     private MockMvc mockMvc;
 
     @Autowired private UserRepository userRepository;
+    @Autowired private com.resumescreening.repository.CandidateRepository candidateRepository;
+    @Autowired private com.resumescreening.repository.JobDescriptionRepository jobDescriptionRepository;
+    @Autowired private com.resumescreening.repository.ScreeningHistoryRepository screeningHistoryRepository;
     @Autowired private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     private MockHttpSession session;
     private User testUser;
@@ -141,6 +144,36 @@ class ResumeScreeningTests {
     }
 
     @Test
+    void registeringAnotherAccountDoesNotClaimOwnerlessLegacyRows() throws Exception {
+        Candidate legacyCandidate = new Candidate();
+        legacyCandidate.setFullName("Legacy Candidate");
+        legacyCandidate.setOriginalFileName("legacy.pdf");
+        legacyCandidate.setFileType("PDF");
+        legacyCandidate.setFilePath("legacy-resume.pdf");
+        candidateRepository.save(legacyCandidate);
+
+        var legacyJob = new com.resumescreening.model.JobDescription();
+        legacyJob.setTitle("Legacy Job");
+        legacyJob.setDescriptionText("Preserved legacy job");
+        jobDescriptionRepository.save(legacyJob);
+
+        var legacyHistory = new com.resumescreening.model.ScreeningHistory();
+        legacyHistory.setJobDescriptionId(123L);
+        legacyHistory.setJobTitle("Legacy Job");
+        legacyHistory.setTotalCandidatesScreened(0);
+        legacyHistory.setTopScore(0);
+        screeningHistoryRepository.save(legacyHistory);
+
+        mockMvc.perform(post("/api/auth/register").contentType("application/json")
+                        .content("{\"username\":\"next_user\",\"email\":\"next-user@example.com\",\"password\":\"StrongPass789\"}"))
+                .andExpect(status().isCreated());
+
+        assertNull(candidateRepository.findById(legacyCandidate.getId()).orElseThrow().getOwner());
+        assertNull(jobDescriptionRepository.findById(legacyJob.getId()).orElseThrow().getOwner());
+        assertNull(screeningHistoryRepository.findById(legacyHistory.getId()).orElseThrow().getOwner());
+    }
+
+    @Test
     void usernamesAreValidatedAndUniqueWithoutCaseSensitivity() throws Exception {
         mockMvc.perform(post("/api/auth/register").contentType("application/json")
                         .content("{\"username\":\"bad name\",\"email\":\"bad-name@example.com\",\"password\":\"StrongPass123\"}"))
@@ -159,8 +192,9 @@ class ResumeScreeningTests {
         byte[] resume = createSamplePdf("Morgan Lee", "Education", "B.Tech Computer Science",
                 "Technical Skills", "Java Spring Boot", "Projects", "Built a Java API",
                 "Work Experience", "2 years experience as Java Developer");
-        mockMvc.perform(multipart("/api/candidates/upload").file(new MockMultipartFile("files", "morgan.pdf", "application/pdf", resume)).session(session))
-                .andExpect(status().isOk());
+        MvcResult uploaded = mockMvc.perform(multipart("/api/candidates/upload").file(new MockMultipartFile("files", "morgan.pdf", "application/pdf", resume)).session(session))
+                .andExpect(status().isOk()).andReturn();
+        Integer candidateId = com.jayway.jsonpath.JsonPath.read(uploaded.getResponse().getContentAsString(), "$[0].id");
         JobDescriptionRequest request = new JobDescriptionRequest();
         request.setTitle("Java Engineer"); request.setDescriptionText("Java Spring Boot developer with 2 years experience.");
         var job = jobDescriptionService.createJobDescription(request, testUser);
@@ -177,9 +211,12 @@ class ResumeScreeningTests {
         MockHttpSession secondSession = (MockHttpSession) secondLogin.getRequest().getSession(false);
 
         mockMvc.perform(get("/api/candidates").session(secondSession)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/candidates/" + candidateId).session(secondSession)).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/candidates/" + candidateId + "/photo").session(secondSession)).andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/jobs").session(secondSession)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mockMvc.perform(get("/api/screening/results/" + job.getId()).session(secondSession)).andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/screening/export/" + job.getId()).session(secondSession)).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/screening/history").session(secondSession)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mockMvc.perform(get("/api/dashboard").session(secondSession)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalResumesUploaded").value(0));
     }
