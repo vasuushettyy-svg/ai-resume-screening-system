@@ -3,6 +3,8 @@ package com.resumescreening;
 import com.resumescreening.dto.JobDescriptionRequest;
 import com.resumescreening.dto.ScreeningResultDto;
 import com.resumescreening.model.Candidate;
+import com.resumescreening.model.User;
+import com.resumescreening.repository.UserRepository;
 import com.resumescreening.service.*;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -12,14 +14,20 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
@@ -43,6 +51,105 @@ class ResumeScreeningTests {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired private UserRepository userRepository;
+    @Autowired private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    private MockHttpSession session;
+    private User testUser;
+
+    @BeforeEach
+    void createAuthenticatedUser() throws Exception {
+        String email = "test-" + java.util.UUID.randomUUID() + "@example.com";
+        String username = "test_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        mockMvc.perform(post("/api/auth/register").contentType("application/json")
+                .content("{\"username\":\"" + username + "\",\"email\":\"" + email + "\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isCreated());
+        MvcResult login = mockMvc.perform(post("/api/auth/login").contentType("application/json")
+                .content("{\"identifier\":\"" + username + "\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isOk()).andReturn();
+        session = (MockHttpSession) login.getRequest().getSession(false);
+        testUser = userRepository.findByEmail(email).orElseThrow();
+    }
+
+    @Test
+    void authenticationStoresPasswordHashAndProtectsApi() throws Exception {
+        assertNotEquals("StrongPass123", testUser.getPasswordHash());
+        assertTrue(passwordEncoder.matches("StrongPass123", testUser.getPasswordHash()));
+        assertNotNull(testUser.getUsername());
+        mockMvc.perform(get("/api/candidates")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value(testUser.getUsername()));
+        // Existing email-based login requests remain valid for already registered accounts.
+        mockMvc.perform(post("/api/auth/login").contentType("application/json")
+                        .content("{\"email\":\"" + testUser.getEmail() + "\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.username").value(testUser.getUsername()));
+        mockMvc.perform(post("/api/auth/logout").session(session)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void usernamesAreValidatedAndUniqueWithoutCaseSensitivity() throws Exception {
+        mockMvc.perform(post("/api/auth/register").contentType("application/json")
+                        .content("{\"username\":\"bad name\",\"email\":\"bad-name@example.com\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/auth/register").contentType("application/json")
+                        .content("{\"username\":\"bad!name\",\"email\":\"bad-symbol@example.com\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/auth/register").contentType("application/json")
+                        .content("{\"username\":\"" + testUser.getUsername().toUpperCase(java.util.Locale.ROOT)
+                                + "\",\"email\":\"duplicate-username@example.com\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void usersCannotAccessAnotherAccountsCandidatesJobsOrExports() throws Exception {
+        byte[] resume = createSamplePdf("Morgan Lee", "Education", "B.Tech Computer Science",
+                "Technical Skills", "Java Spring Boot", "Projects", "Built a Java API",
+                "Work Experience", "2 years experience as Java Developer");
+        mockMvc.perform(multipart("/api/candidates/upload").file(new MockMultipartFile("files", "morgan.pdf", "application/pdf", resume)).session(session))
+                .andExpect(status().isOk());
+        JobDescriptionRequest request = new JobDescriptionRequest();
+        request.setTitle("Java Engineer"); request.setDescriptionText("Java Spring Boot developer with 2 years experience.");
+        var job = jobDescriptionService.createJobDescription(request, testUser);
+        screeningService.runScreening(job.getId(), null, testUser.getId());
+
+        String secondEmail = "other-" + java.util.UUID.randomUUID() + "@example.com";
+        String secondUsername = "other_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        mockMvc.perform(post("/api/auth/register").contentType("application/json")
+                .content("{\"username\":\"" + secondUsername + "\",\"email\":\"" + secondEmail + "\",\"password\":\"StrongPass456\"}"))
+                .andExpect(status().isCreated());
+        MvcResult secondLogin = mockMvc.perform(post("/api/auth/login").contentType("application/json")
+                .content("{\"identifier\":\"" + secondUsername + "\",\"password\":\"StrongPass456\"}"))
+                .andExpect(status().isOk()).andReturn();
+        MockHttpSession secondSession = (MockHttpSession) secondLogin.getRequest().getSession(false);
+
+        mockMvc.perform(get("/api/candidates").session(secondSession)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/jobs").session(secondSession)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/screening/results/" + job.getId()).session(secondSession)).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/screening/export/" + job.getId()).session(secondSession)).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/dashboard").session(secondSession)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalResumesUploaded").value(0));
+    }
+
+    @Test
+    void duplicateResumeIsRejectedPerUserAndManualPortraitCanBeUploaded() throws Exception {
+        byte[] resume = createSamplePdf("Taylor Quinn", "Education", "B.Tech Computer Science",
+                "Technical Skills", "Java Spring Boot", "Projects", "Built backend services",
+                "Work Experience", "3 years experience as Java Developer");
+        MvcResult first = mockMvc.perform(multipart("/api/candidates/upload")
+                        .file(new MockMultipartFile("files", "taylor.pdf", "application/pdf", resume)).session(session))
+                .andExpect(status().isOk()).andReturn();
+        mockMvc.perform(multipart("/api/candidates/upload")
+                        .file(new MockMultipartFile("files", "renamed-copy.pdf", "application/pdf", resume)).session(session))
+                .andExpect(status().isConflict());
+        Integer id = com.jayway.jsonpath.JsonPath.read(first.getResponse().getContentAsString(), "$[0].id");
+
+        BufferedImage portrait = new BufferedImage(80, 120, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream imageBytes = new ByteArrayOutputStream(); ImageIO.write(portrait, "png", imageBytes);
+        mockMvc.perform(multipart("/api/candidates/" + id + "/photo").file(new MockMultipartFile("file", "portrait.png", "image/png", imageBytes.toByteArray())).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.hasPhoto").value(true));
+        mockMvc.perform(get("/api/candidates/" + id + "/photo").session(session))
+                .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("image/png"));
+    }
 
     @Autowired
     private ResumeParserService resumeParserService;
@@ -115,16 +222,16 @@ class ResumeScreeningTests {
                         .file(new MockMultipartFile("files", "priya_nair.docx",
                                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document", strongDocx))
                         .file(new MockMultipartFile("files", "rohan_verma.docx",
-                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", weakDocx)))
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", weakDocx)).session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
 
         JobDescriptionRequest jdReq = new JobDescriptionRequest();
         jdReq.setTitle("Java & ML Software Engineer");
         jdReq.setDescriptionText("Looking for a Java Developer with 2 years experience in Spring Boot, SQLite, Machine Learning, Weka, Apache OpenNLP, and REST APIs.");
-        var savedJd = jobDescriptionService.createJobDescription(jdReq);
+        var savedJd = jobDescriptionService.createJobDescription(jdReq, testUser);
 
-        List<ScreeningResultDto> results = screeningService.runScreening(savedJd.getId(), null);
+        List<ScreeningResultDto> results = screeningService.runScreening(savedJd.getId(), null, testUser.getId());
         assertTrue(results.size() >= 2);
         assertEquals("Priya Nair", results.get(0).getCandidateName());
         assertTrue(results.get(0).getOverallScore() > results.get(results.size() - 1).getOverallScore());
@@ -133,39 +240,44 @@ class ResumeScreeningTests {
         assertTrue(csv.contains("Priya Nair"));
         assertTrue(csv.contains("Overall Relevance Score"));
 
-        mockMvc.perform(get("/api/dashboard"))
+        mockMvc.perform(get("/api/dashboard").session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalResumesUploaded").isNumber());
 
-        mockMvc.perform(get("/api/screening/export/" + savedJd.getId()))
+        mockMvc.perform(get("/api/screening/export/" + savedJd.getId()).session(session))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("text/csv"));
 
         mockMvc.perform(post("/api/chat")
+                        .session(session)
                         .contentType("application/json")
                         .content("{\"message\":\"Who is the highest-ranked candidate?\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Priya Nair")));
 
         mockMvc.perform(post("/api/chat")
+                        .session(session)
                         .contentType("application/json")
                         .content("{\"message\":\"Why did this candidate receive the highest score?\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Skill Match")));
 
         mockMvc.perform(post("/api/chat")
+                        .session(session)
                         .contentType("application/json")
                         .content("{\"message\":\"Which candidates have Spring Boot experience?\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Priya Nair")));
 
         mockMvc.perform(post("/api/chat")
+                        .session(session)
                         .contentType("application/json")
                         .content("{\"message\":\"Compare the top three candidates.\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Rank #1")));
 
         mockMvc.perform(post("/api/chat")
+                        .session(session)
                         .contentType("application/json")
                         .content("{\"message\":\"What skills are missing in Rohan Verma?\"}"))
                 .andExpect(status().isOk())

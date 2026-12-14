@@ -2,6 +2,7 @@ package com.resumescreening.model;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 /**
  * Represents a job description entered by the user and its extracted requirements.
@@ -9,6 +10,11 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "job_descriptions")
 public class JobDescription {
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id")
+    @JsonIgnore
+    private User owner;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -33,6 +39,8 @@ public class JobDescription {
     }
 
     public Long getId() { return id; }
+    public User getOwner() { return owner; }
+    public void setOwner(User owner) { this.owner = owner; }
     public void setId(Long id) { this.id = id; }
 
     public String getTitle() { return title; }

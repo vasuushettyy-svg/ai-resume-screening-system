@@ -57,8 +57,8 @@ public class GeminiChatbotService {
         return key != null && !key.isBlank();
     }
 
-    public ChatResponse askQuestion(String userQuestion, Long jobDescriptionId) {
-        List<Candidate> candidates = candidateRepository.findAllByOrderByUploadedAtDesc();
+    public ChatResponse askQuestion(String userQuestion, Long jobDescriptionId, Long ownerId) {
+        List<Candidate> candidates = candidateRepository.findAllByOwnerIdOrderByUploadedAtDesc(ownerId);
         if (candidates.isEmpty()) {
             return new ChatResponse(
                     "No resumes have been uploaded yet. Please upload PDF or DOCX resumes first so I can query them.",
@@ -67,9 +67,9 @@ public class GeminiChatbotService {
             );
         }
 
-        JobDescription activeJd = resolveActiveJobDescription(jobDescriptionId);
+        JobDescription activeJd = resolveActiveJobDescription(jobDescriptionId, ownerId);
         List<ScreeningResult> results = (activeJd != null)
-                ? screeningResultRepository.findByJobDescriptionIdOrderByRankPositionAsc(activeJd.getId())
+                ? screeningResultRepository.findByJobDescriptionIdAndJobDescriptionOwnerIdAndCandidateOwnerIdOrderByRankPositionAsc(activeJd.getId(), ownerId, ownerId)
                 : Collections.emptyList();
 
         // 1. Offline-first deterministic answers directly from SQLite for core recruiter questions
@@ -401,13 +401,12 @@ public class GeminiChatbotService {
         return Optional.empty();
     }
 
-    private JobDescription resolveActiveJobDescription(Long requestedJobId) {
+    private JobDescription resolveActiveJobDescription(Long requestedJobId, Long ownerId) {
         if (requestedJobId != null) {
-            return jobDescriptionRepository.findById(requestedJobId).orElse(null);
+            return jobDescriptionRepository.findByIdAndOwnerId(requestedJobId, ownerId).orElse(null);
         }
-        return screeningResultRepository.findTopByOrderByOverallScoreDescScreenedAtDesc()
-                .map(ScreeningResult::getJobDescription)
-                .orElse(null);
+        return screeningResultRepository.findTopByCandidateOwnerIdAndJobDescriptionOwnerIdOrderByOverallScoreDescScreenedAtDesc(ownerId, ownerId)
+                .map(ScreeningResult::getJobDescription).orElse(null);
     }
 
     private Optional<String> tryCallGeminiApi(String apiKey,

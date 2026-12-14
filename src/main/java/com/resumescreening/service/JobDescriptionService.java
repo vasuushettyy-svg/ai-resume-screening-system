@@ -3,6 +3,7 @@ package com.resumescreening.service;
 import com.resumescreening.dto.JobDescriptionDto;
 import com.resumescreening.dto.JobDescriptionRequest;
 import com.resumescreening.model.JobDescription;
+import com.resumescreening.model.User;
 import com.resumescreening.repository.JobDescriptionRepository;
 import org.springframework.stereotype.Service;
 
@@ -32,13 +33,14 @@ public class JobDescriptionService {
         this.jsonUtil = jsonUtil;
     }
 
-    public JobDescriptionDto createJobDescription(JobDescriptionRequest request) {
+    public JobDescriptionDto createJobDescription(JobDescriptionRequest request, User owner) {
         List<String> extractedSkills = skillDictionary.extractSkills(
                 request.getTitle() + " " + request.getDescriptionText()
         );
         double requiredYears = extractRequiredExperienceYears(request.getDescriptionText());
 
         JobDescription jd = new JobDescription();
+        jd.setOwner(owner);
         jd.setTitle(request.getTitle().trim());
         jd.setDescriptionText(request.getDescriptionText().trim());
         jd.setExtractedSkillsJson(jsonUtil.toJson(extractedSkills));
@@ -52,8 +54,8 @@ public class JobDescriptionService {
         return skillDictionary.extractSkills(text);
     }
 
-    public List<JobDescriptionDto> getAllJobDescriptions() {
-        return jobDescriptionRepository.findAllByOrderByCreatedAtDesc()
+    public List<JobDescriptionDto> getAllJobDescriptions(Long ownerId) {
+        return jobDescriptionRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId)
                 .stream()
                 .map(this::toDto)
                 .toList();

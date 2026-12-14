@@ -2,6 +2,7 @@ package com.resumescreening.model;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 /**
  * Represents an uploaded candidate resume and its extracted structured data.
@@ -11,6 +12,11 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "candidates")
 public class Candidate {
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id")
+    @JsonIgnore
+    private User owner;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -29,6 +35,9 @@ public class Candidate {
     private String filePath;
 
     private String photoPath;
+
+    @Column(length = 64)
+    private String resumeSha256;
 
     @Column(nullable = false)
     private boolean hasPhoto;
@@ -58,6 +67,10 @@ public class Candidate {
     }
 
     public Long getId() { return id; }
+    public User getOwner() { return owner; }
+    public void setOwner(User owner) { this.owner = owner; }
+    public String getResumeSha256() { return resumeSha256; }
+    public void setResumeSha256(String resumeSha256) { this.resumeSha256 = resumeSha256; }
     public void setId(Long id) { this.id = id; }
 
     public String getFullName() { return fullName; }

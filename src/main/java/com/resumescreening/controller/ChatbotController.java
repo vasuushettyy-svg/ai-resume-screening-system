@@ -3,6 +3,7 @@ package com.resumescreening.controller;
 import com.resumescreening.dto.ChatRequest;
 import com.resumescreening.dto.ChatResponse;
 import com.resumescreening.service.GeminiChatbotService;
+import com.resumescreening.service.CurrentUser;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,14 +14,16 @@ import java.util.Map;
 public class ChatbotController {
 
     private final GeminiChatbotService geminiChatbotService;
+    private final CurrentUser currentUser;
 
-    public ChatbotController(GeminiChatbotService geminiChatbotService) {
+    public ChatbotController(GeminiChatbotService geminiChatbotService, CurrentUser currentUser) {
         this.geminiChatbotService = geminiChatbotService;
+        this.currentUser = currentUser;
     }
 
     @PostMapping
     public ChatResponse ask(@Valid @RequestBody ChatRequest request) {
-        return geminiChatbotService.askQuestion(request.getMessage(), request.getJobDescriptionId());
+        return geminiChatbotService.askQuestion(request.getMessage(), request.getJobDescriptionId(), currentUser.require().getId());
     }
 
     @GetMapping("/status")

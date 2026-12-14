@@ -13,6 +13,36 @@ body {
     color: #1E293B;
 }
 
+.auth-screen {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 1.5rem;
+    background: linear-gradient(135deg, #f8fafc, #e2e8f0);
+}
+.auth-card { width: min(100%, 430px); border-radius: 14px; }
+.auth-card .brand-logo { width: 48px; height: 48px; display: grid; place-items: center; color: #fff; }
+.password-field { position: relative; }
+.password-field .form-control { min-height: 44px; padding-right: 3rem; }
+.password-toggle {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 0 .375rem .375rem 0;
+    background: transparent;
+    color: #64748b;
+    font-size: 1.05rem;
+}
+.password-toggle:hover { color: var(--primary); }
+.password-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+#mainApp { display: none; }
+#mainApp.authenticated { display: flex; }
+
 /* Enterprise Deep Teal Bootstrap Overrides */
 .btn-primary {
     background-color: var(--primary);

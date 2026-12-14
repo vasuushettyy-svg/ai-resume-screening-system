@@ -149,6 +149,8 @@ public class ResumeParserService {
 
     private String extractPhotoFromPdf(byte[] bytes) {
         try (PDDocument document = Loader.loadPDF(bytes)) {
+            BufferedImage best = null;
+            long bestArea = 0;
             for (PDPage page : document.getPages()) {
                 PDResources resources = page.getResources();
                 if (resources == null) continue;
@@ -157,13 +159,15 @@ public class ResumeParserService {
                         PDXObject xObject = resources.getXObject(name);
                         if (xObject instanceof PDImageXObject imageXObject) {
                             BufferedImage buffered = imageXObject.getImage();
-                            if (isLikelyPortraitImage(buffered)) {
-                                return saveBufferedImage(buffered);
+                            if (isLikelyPortraitImage(buffered) && (long) buffered.getWidth() * buffered.getHeight() > bestArea) {
+                                best = buffered;
+                                bestArea = (long) buffered.getWidth() * buffered.getHeight();
                             }
                         }
                     }
                 }
             }
+            if (best != null) return saveBufferedImage(best);
         } catch (Exception e) {
             log.debug("No extractable profile photograph found in PDF: {}", e.getMessage());
         }
@@ -180,13 +184,17 @@ public class ResumeParserService {
     private String extractPhotoFromDocx(byte[] bytes) {
         try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(bytes))) {
             List<XWPFPictureData> pictures = doc.getAllPictures();
+            BufferedImage best = null;
+            long bestArea = 0;
             for (XWPFPictureData pic : pictures) {
                 byte[] imgBytes = pic.getData();
                 BufferedImage buffered = ImageIO.read(new ByteArrayInputStream(imgBytes));
-                if (isLikelyPortraitImage(buffered)) {
-                    return saveBufferedImage(buffered);
+                if (isLikelyPortraitImage(buffered) && (long) buffered.getWidth() * buffered.getHeight() > bestArea) {
+                    best = buffered;
+                    bestArea = (long) buffered.getWidth() * buffered.getHeight();
                 }
             }
+            if (best != null) return saveBufferedImage(best);
         } catch (Exception e) {
             log.debug("No extractable profile photograph found in DOCX: {}", e.getMessage());
         }
@@ -197,10 +205,10 @@ public class ResumeParserService {
         if (img == null) return false;
         int w = img.getWidth();
         int h = img.getHeight();
-        if (w < 60 || h < 60) return false;
-        if (w > 1800 && h > 1800) return false; // skip full-page scans
+        if (w < 40 || h < 40) return false;
+        if ((long) w * h > 2_000_000L) return false; // skip full-page scans
         double ratio = (double) w / h;
-        return ratio >= 0.45 && ratio <= 1.8;
+        return ratio >= 0.5 && ratio <= 1.35;
     }
 
     private String saveBufferedImage(BufferedImage image) throws IOException {
@@ -235,15 +243,20 @@ public class ResumeParserService {
             }
             // Likely a name if it has 2-4 alphabetic words
             String[] words = line.split("\\s+");
-            if (words.length >= 2 && words.length <= 4 && line.matches("^[A-Za-z .'-]+$")) {
-                return line;
+            if (words.length >= 2 && words.length <= 4 && line.matches("^[\\p{L}\\p{M} .'-]+$")) {
+                return normalizeCandidateName(line);
             }
         }
         // Fallback: derive clean name from filename
         String base = filename.replaceAll("\\.[^.]+$", "")
                 .replaceAll("(?i)(resume|cv|_|-)+", " ")
                 .trim();
-        return base.isEmpty() ? "Candidate" : capitalizeWords(base);
+        return normalizeCandidateName(base.isEmpty() ? "Candidate" : capitalizeWords(base));
+    }
+
+    private String normalizeCandidateName(String name) {
+        String normalized = name.replaceAll("[^\\p{L}\\p{M} .'-]", " ").replaceAll("\\s+", " ").trim();
+        return normalized.isBlank() ? "Candidate" : normalized;
     }
 
     private Map<String, String> splitIntoSections(String text) {

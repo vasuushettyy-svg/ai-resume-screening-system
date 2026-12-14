@@ -6,6 +6,7 @@ import com.resumescreening.model.ScreeningHistory;
 import com.resumescreening.repository.ScreeningHistoryRepository;
 import com.resumescreening.service.CsvExportService;
 import com.resumescreening.service.ScreeningService;
+import com.resumescreening.service.CurrentUser;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -22,33 +23,35 @@ public class ScreeningController {
     private final ScreeningService screeningService;
     private final ScreeningHistoryRepository screeningHistoryRepository;
     private final CsvExportService csvExportService;
+    private final CurrentUser currentUser;
 
     public ScreeningController(ScreeningService screeningService,
                                ScreeningHistoryRepository screeningHistoryRepository,
-                               CsvExportService csvExportService) {
+                               CsvExportService csvExportService, CurrentUser currentUser) {
         this.screeningService = screeningService;
         this.screeningHistoryRepository = screeningHistoryRepository;
         this.csvExportService = csvExportService;
+        this.currentUser = currentUser;
     }
 
     @PostMapping("/run")
     public List<ScreeningResultDto> runScreening(@Valid @RequestBody ScreeningRunRequest request) {
-        return screeningService.runScreening(request.getJobDescriptionId(), request.getCandidateIds());
+        return screeningService.runScreening(request.getJobDescriptionId(), request.getCandidateIds(), currentUser.require().getId());
     }
 
     @GetMapping("/results/{jobId}")
     public List<ScreeningResultDto> getResultsForJob(@PathVariable Long jobId) {
-        return screeningService.getResultsForJob(jobId);
+        return screeningService.getResultsForJob(jobId, currentUser.require().getId());
     }
 
     @GetMapping("/history")
     public List<ScreeningHistory> getScreeningHistory() {
-        return screeningHistoryRepository.findTop10ByOrderByCreatedAtDesc();
+        return screeningHistoryRepository.findTop10ByOwnerIdOrderByCreatedAtDesc(currentUser.require().getId());
     }
 
     @GetMapping("/export/{jobId}")
     public ResponseEntity<byte[]> exportCsv(@PathVariable Long jobId) {
-        List<ScreeningResultDto> results = screeningService.getResultsForJob(jobId);
+        List<ScreeningResultDto> results = screeningService.getResultsForJob(jobId, currentUser.require().getId());
         String csv = csvExportService.exportScreeningResultsToCsv(results);
         byte[] bytes = csv.getBytes(StandardCharsets.UTF_8);
 

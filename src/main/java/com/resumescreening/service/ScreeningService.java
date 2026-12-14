@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.*;
 
 /**
@@ -52,20 +54,23 @@ public class ScreeningService {
     }
 
     @Transactional
-    public List<ScreeningResultDto> runScreening(Long jobDescriptionId, List<Long> candidateIds) {
-        JobDescription jd = jobDescriptionRepository.findById(jobDescriptionId)
+    public List<ScreeningResultDto> runScreening(Long jobDescriptionId, List<Long> candidateIds, Long ownerId) {
+        JobDescription jd = jobDescriptionRepository.findByIdAndOwnerId(jobDescriptionId, ownerId)
                 .orElseThrow(() -> new IllegalArgumentException("Job description not found: " + jobDescriptionId));
 
         List<Candidate> candidates = (candidateIds == null || candidateIds.isEmpty())
-                ? candidateRepository.findAllByOrderByUploadedAtDesc()
-                : candidateRepository.findAllById(candidateIds);
+                ? candidateRepository.findAllByOwnerIdOrderByUploadedAtDesc(ownerId)
+                : candidateIds.stream().distinct()
+                    .map(id -> candidateRepository.findByIdAndOwnerId(id, ownerId)
+                            .orElseThrow(() -> new IllegalArgumentException("Candidate not found: " + id)))
+                    .toList();
 
         if (candidates.isEmpty()) {
             throw new IllegalStateException("No resumes uploaded to screen. Please upload at least one PDF or DOCX resume.");
         }
 
         // Clear previous results for this JD so ranking stays clean and consistent
-        screeningResultRepository.deleteByJobDescriptionId(jobDescriptionId);
+        screeningResultRepository.deleteByJobDescriptionIdAndJobDescriptionOwnerId(jobDescriptionId, ownerId);
 
         List<String> corpus = candidates.stream()
                 .map(Candidate::getRawText)
@@ -95,6 +100,7 @@ public class ScreeningService {
         ScreeningResult top = saved.get(0);
         ScreeningHistory history = new ScreeningHistory();
         history.setJobDescriptionId(jd.getId());
+        history.setOwner(jd.getOwner());
         history.setJobTitle(jd.getTitle());
         history.setTotalCandidatesScreened(saved.size());
         history.setTopCandidateName(top.getCandidate().getFullName());
@@ -106,8 +112,10 @@ public class ScreeningService {
         return saved.stream().map(this::toDto).toList();
     }
 
-    public List<ScreeningResultDto> getResultsForJob(Long jobDescriptionId) {
-        return screeningResultRepository.findByJobDescriptionIdOrderByRankPositionAsc(jobDescriptionId)
+    public List<ScreeningResultDto> getResultsForJob(Long jobDescriptionId, Long ownerId) {
+        if (jobDescriptionRepository.findByIdAndOwnerId(jobDescriptionId, ownerId).isEmpty())
+            throw new IllegalArgumentException("Job description not found: " + jobDescriptionId);
+        return screeningResultRepository.findByJobDescriptionIdAndJobDescriptionOwnerIdAndCandidateOwnerIdOrderByRankPositionAsc(jobDescriptionId, ownerId, ownerId)
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -290,8 +298,9 @@ public class ScreeningService {
         dto.setJobTitle(jd.getTitle());
         dto.setCandidateId(c.getId());
         dto.setCandidateName(c.getFullName());
-        dto.setHasPhoto(c.isHasPhoto());
-        dto.setPhotoUrl(c.isHasPhoto() ? "/api/candidates/" + c.getId() + "/photo" : null);
+        boolean photoAvailable = c.isHasPhoto() && c.getPhotoPath() != null && Files.isRegularFile(Paths.get(c.getPhotoPath()));
+        dto.setHasPhoto(photoAvailable);
+        dto.setPhotoUrl(photoAvailable ? "/api/candidates/" + c.getId() + "/photo" : null);
         dto.setEducation(c.getEducation());
         dto.setCandidateSkills(jsonUtil.fromJsonList(c.getSkillsJson()));
         dto.setProjects(c.getProjects());

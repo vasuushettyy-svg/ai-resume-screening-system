@@ -2,6 +2,7 @@ package com.resumescreening.model;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 /**
  * Audit trail of screening runs for dashboard activity and history tracking.
@@ -9,6 +10,11 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "screening_history")
 public class ScreeningHistory {
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id")
+    @JsonIgnore
+    private User owner;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -35,6 +41,8 @@ public class ScreeningHistory {
     }
 
     public Long getId() { return id; }
+    public User getOwner() { return owner; }
+    public void setOwner(User owner) { this.owner = owner; }
     public void setId(Long id) { this.id = id; }
 
     public Long getJobDescriptionId() { return jobDescriptionId; }

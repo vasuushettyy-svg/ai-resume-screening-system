@@ -11,6 +11,7 @@ import com.resumescreening.repository.ScreeningResultRepository;
 import com.resumescreening.service.GeminiChatbotService;
 import com.resumescreening.service.ScreeningService;
 import com.resumescreening.service.SemanticSimilarityService;
+import com.resumescreening.service.CurrentUser;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,6 +31,7 @@ public class DashboardController {
     private final ScreeningService screeningService;
     private final SemanticSimilarityService semanticSimilarityService;
     private final GeminiChatbotService geminiChatbotService;
+    private final CurrentUser currentUser;
 
     public DashboardController(CandidateRepository candidateRepository,
                                JobDescriptionRepository jobDescriptionRepository,
@@ -37,7 +39,7 @@ public class DashboardController {
                                ScreeningHistoryRepository screeningHistoryRepository,
                                ScreeningService screeningService,
                                SemanticSimilarityService semanticSimilarityService,
-                               GeminiChatbotService geminiChatbotService) {
+                               GeminiChatbotService geminiChatbotService, CurrentUser currentUser) {
         this.candidateRepository = candidateRepository;
         this.jobDescriptionRepository = jobDescriptionRepository;
         this.screeningResultRepository = screeningResultRepository;
@@ -45,21 +47,23 @@ public class DashboardController {
         this.screeningService = screeningService;
         this.semanticSimilarityService = semanticSimilarityService;
         this.geminiChatbotService = geminiChatbotService;
+        this.currentUser = currentUser;
     }
 
     @GetMapping
     public DashboardSummaryDto getDashboardSummary() {
+        Long ownerId = currentUser.require().getId();
         DashboardSummaryDto dto = new DashboardSummaryDto();
-        dto.setTotalResumesUploaded(candidateRepository.count());
-        dto.setTotalCandidatesScreened(screeningResultRepository.count());
-        dto.setTotalJobDescriptions(jobDescriptionRepository.count());
+        dto.setTotalResumesUploaded(candidateRepository.findAllByOwnerIdOrderByUploadedAtDesc(ownerId).size());
+        dto.setTotalCandidatesScreened(screeningResultRepository.countByCandidateOwnerIdAndJobDescriptionOwnerId(ownerId, ownerId));
+        dto.setTotalJobDescriptions(jobDescriptionRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).size());
         dto.setSemanticEngineStatus(semanticSimilarityService.getEngineStatus());
         dto.setGeminiConfigured(geminiChatbotService.isApiKeyConfigured());
 
-        List<ScreeningHistory> recent = screeningHistoryRepository.findTop10ByOrderByCreatedAtDesc();
+        List<ScreeningHistory> recent = screeningHistoryRepository.findTop10ByOwnerIdOrderByCreatedAtDesc(ownerId);
         dto.setRecentActivity(recent);
 
-        Optional<ScreeningResult> topOpt = screeningResultRepository.findTopByOrderByOverallScoreDescScreenedAtDesc();
+        Optional<ScreeningResult> topOpt = screeningResultRepository.findTopByCandidateOwnerIdAndJobDescriptionOwnerIdOrderByOverallScoreDescScreenedAtDesc(ownerId, ownerId);
         if (topOpt.isPresent()) {
             ScreeningResult top = topOpt.get();
             dto.setHighestRankedCandidateName(top.getCandidate().getFullName());
@@ -73,7 +77,7 @@ public class DashboardController {
 
         if (!recent.isEmpty()) {
             Long latestJobId = recent.get(0).getJobDescriptionId();
-            dto.setLatestTopResults(screeningService.getResultsForJob(latestJobId));
+            dto.setLatestTopResults(screeningService.getResultsForJob(latestJobId, ownerId));
         } else {
             dto.setLatestTopResults(Collections.emptyList());
         }

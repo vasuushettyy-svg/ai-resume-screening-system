@@ -7,6 +7,16 @@ let dashboardChartInstance = null;
 let comparisonBarChartInstance = null;
 let top3RadarChartInstance = null;
 let detailModalInstance = null;
+let photoCandidateId = null;
+let appInitialized = false;
+const nativeFetch = window.fetch.bind(window);
+
+window.fetch = async (...args) => {
+    const response = await nativeFetch(...args);
+    const requestUrl = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
+    if (response.status === 401 && !requestUrl.includes('/api/auth/')) showAuthScreen();
+    return response;
+};
 
 const SECTION_TITLES = {
     dashboard: 'Dashboard',
@@ -17,6 +27,11 @@ const SECTION_TITLES = {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
+    setupAuthHandlers();
+    checkSession();
+});
+
+function setupApp() {
     detailModalInstance = new bootstrap.Modal(document.getElementById('candidateDetailModal'));
     setupNavigation();
     setupUploadHandlers();
@@ -24,7 +39,90 @@ document.addEventListener('DOMContentLoaded', () => {
     setupResultsHandlers();
     setupChatHandlers();
     loadAllInitialData();
-});
+}
+
+function setupAuthHandlers() {
+    document.querySelectorAll('.password-toggle').forEach(button => {
+        button.addEventListener('click', () => {
+            const passwordInput = document.getElementById(button.dataset.passwordTarget);
+            const isVisible = passwordInput.type === 'text';
+            passwordInput.type = isVisible ? 'password' : 'text';
+            button.setAttribute('aria-pressed', String(!isVisible));
+            button.setAttribute('aria-label', isVisible ? 'Show password' : 'Hide password');
+            button.querySelector('i').className = isVisible ? 'bi bi-eye' : 'bi bi-eye-slash';
+        });
+    });
+    document.getElementById('authModeToggle').addEventListener('click', () => {
+        const register = document.getElementById('registerForm');
+        const showRegister = register.classList.contains('d-none');
+        register.classList.toggle('d-none', !showRegister);
+        document.getElementById('loginForm').classList.toggle('d-none', showRegister);
+        document.getElementById('authPrompt').textContent = showRegister ? 'Already registered?' : 'New here?';
+        document.getElementById('authModeToggle').textContent = showRegister ? 'Sign in' : 'Create an account';
+        hideAuthAlert();
+    });
+    document.getElementById('loginForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        await submitAuth('/api/auth/login', {
+            identifier: document.getElementById('loginIdentifier').value,
+            password: document.getElementById('loginPassword').value
+        });
+    });
+    document.getElementById('registerForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const account = {
+            username: document.getElementById('registerUsername').value,
+            email: document.getElementById('registerEmail').value,
+            password: document.getElementById('registerPassword').value
+        };
+        const registered = await submitAuth('/api/auth/register', account, false);
+        if (registered) await submitAuth('/api/auth/login', { identifier: account.username, password: account.password });
+    });
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+        await nativeFetch('/api/auth/logout', { method: 'POST' });
+        showAuthScreen();
+    });
+    document.getElementById('manualPhotoInput').addEventListener('change', uploadManualPhoto);
+}
+
+async function checkSession() {
+    try {
+        const response = await nativeFetch('/api/auth/me');
+        if (!response.ok) return showAuthScreen();
+        enterApp(await response.json());
+    } catch (_) { showAuthScreen(); }
+}
+
+async function submitAuth(url, payload, enterAfter = true) {
+    try {
+        const response = await nativeFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || data.error || 'Unable to complete this request.');
+        if (enterAfter) enterApp(data);
+        else showAuthAlert('success', 'Account created. Signing you in…');
+        return true;
+    } catch (error) { showAuthAlert('danger', error.message); return false; }
+}
+
+function enterApp(user) {
+    document.getElementById('authScreen').classList.add('d-none');
+    document.getElementById('mainApp').classList.add('authenticated');
+    document.getElementById('loggedInName').textContent = user.username || user.name;
+    if (!appInitialized) { setupApp(); appInitialized = true; }
+    else loadAllInitialData();
+}
+
+function showAuthScreen() {
+    document.getElementById('mainApp').classList.remove('authenticated');
+    document.getElementById('authScreen').classList.remove('d-none');
+    candidatesCache = []; jobsCache = []; currentResults = [];
+}
+
+function showAuthAlert(type, message) {
+    const alert = document.getElementById('authAlert');
+    alert.className = `alert alert-${type}`; alert.textContent = message;
+}
+function hideAuthAlert() { document.getElementById('authAlert').classList.add('d-none'); }
 
 function setupNavigation() {
     document.querySelectorAll('.sidebar-nav .nav-item').forEach(item => {
@@ -240,7 +338,10 @@ function renderCandidatesGrid() {
                         <div>${(c.technicalSkills || []).slice(0, 8).map(s => `<span class="skill-chip skill-chip-neutral">${escapeHtml(s)}</span>`).join('') || '<span class="small text-muted">None detected</span>'}</div>
                     </div>
                     <div class="mt-auto d-flex justify-content-between pt-2 border-top">
-                        <button class="btn btn-sm btn-outline-primary" onclick="openCandidateOnlyModal(${c.id})">View Extracted Profile</button>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-sm btn-outline-primary" onclick="openCandidateOnlyModal(${c.id})">View Profile</button>
+                            <button class="btn btn-sm btn-outline-secondary" onclick="chooseCandidatePhoto(${c.id})" title="Upload portrait"><i class="bi bi-camera"></i></button>
+                        </div>
                         <button class="btn btn-sm btn-outline-danger" onclick="deleteCandidate(${c.id})"><i class="bi bi-trash"></i></button>
                     </div>
                 </div>
@@ -253,6 +354,32 @@ async function deleteCandidate(id) {
     if (!confirm('Remove this candidate resume and its screening records?')) return;
     await fetch(`/api/candidates/${id}`, { method: 'DELETE' });
     await loadAllInitialData();
+}
+
+function chooseCandidatePhoto(candidateId) {
+    photoCandidateId = candidateId;
+    const input = document.getElementById('manualPhotoInput');
+    input.value = '';
+    input.click();
+}
+
+async function uploadManualPhoto(event) {
+    const file = event.target.files?.[0];
+    if (!file || photoCandidateId == null) return;
+    const body = new FormData(); body.append('file', file);
+    try {
+        const response = await fetch(`/api/candidates/${photoCandidateId}/photo`, { method: 'POST', body });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || data.error || 'Photo upload failed');
+        await loadCandidates();
+        await loadResultsForSelectedJob();
+    } catch (error) { alert(error.message); }
+    finally { photoCandidateId = null; event.target.value = ''; }
+}
+
+async function loadResultsForSelectedJob() {
+    const select = document.getElementById('resultsJobSelect');
+    if (select?.value) await loadResultsForJob(select.value);
 }
 
 // ---------------- JOB DESCRIPTION & SCREENING ----------------

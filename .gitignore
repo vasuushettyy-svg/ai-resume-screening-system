@@ -24,3 +24,6 @@ logs/
 data/uploads/
 data/photos/
 data/test_resume_screening.db
+
+data/resume_screening.db
+project_dump.txt
