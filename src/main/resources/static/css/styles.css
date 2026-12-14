@@ -249,6 +249,31 @@ body {
     color: #0f172a;
 }
 
+.dashboard-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1rem;
+    margin-right: 0;
+    margin-left: 0;
+}
+.dashboard-kpi-grid > * { width: auto; padding: 0; }
+.section-intro h2 { color: #1e293b; }
+.candidate-toolbar, .job-search { max-width: 280px; }
+.job-list-copy { min-width: 0; flex: 1; }
+.job-description-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: .3rem; }
+.empty-state { padding: 2rem 1rem; text-align: center; color: #64748b; }
+.empty-state .bi { display: block; font-size: 1.4rem; margin-bottom: .4rem; }
+.upload-progress { color: #475569; }
+.result-summary { line-height: 1.45; }
+.suitability-caption { display: inline-block; align-self: flex-start; border-radius: 999px; padding: .22rem .6rem; font-size: .78rem; font-weight: 600; }
+.score-info { border: 0; background: transparent; color: var(--primary); padding: 0 .25rem; vertical-align: middle; }
+.score-info:focus-visible { outline: 2px solid var(--primary); border-radius: 4px; }
+.score-explainer-item { height: 100%; padding: .8rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }
+.score-explainer-item p { color: #64748b; font-size: .82rem; margin: .4rem 0 0; }
+.scoring-explainer > summary { cursor: pointer; }
+.formula-note { padding: .8rem; background: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 8px; font-size: .86rem; line-height: 1.6; }
+.history-table { min-width: 700px; }
+
 /* Drop Zone */
 .drop-zone {
     border: 2px dashed #cbd5e1;
@@ -382,4 +407,26 @@ body {
     .main-area {
         margin-left: 0;
     }
+    .dashboard-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 767.98px) {
+    .content-body { padding: 1rem; }
+    .topbar { padding: .75rem 1rem; }
+    .dashboard-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi-card { padding: .9rem; gap: .7rem; }
+    .kpi-icon { width: 42px; height: 42px; }
+    .kpi-value { font-size: 1.25rem; }
+    .chat-card { height: calc(100dvh - 185px); min-height: 400px; }
+    .chat-bubble { max-width: 94%; }
+    .quick-prompts { max-height: 120px; overflow-y: auto; }
+    #chatJobSelect { width: min(52vw, 220px) !important; }
+    #chatForm { gap: .5rem !important; }
+    #chatSendBtn { padding-right: .9rem !important; padding-left: .9rem !important; }
+}
+
+@media (max-width: 420px) {
+    .dashboard-kpi-grid { grid-template-columns: 1fr; }
+    .job-search, .candidate-toolbar { max-width: 100%; }
+    .topbar { align-items: flex-start; }
 }

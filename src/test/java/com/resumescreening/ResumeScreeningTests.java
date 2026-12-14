@@ -59,7 +59,7 @@ class ResumeScreeningTests {
 
     @BeforeEach
     void createAuthenticatedUser() throws Exception {
-        String email = "test-" + java.util.UUID.randomUUID() + "@example.com";
+        String email = "test-" + java.util.UUID.randomUUID() + "@EXAMPLE.COM";
         String username = "test_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         mockMvc.perform(post("/api/auth/register").contentType("application/json")
                 .content("{\"username\":\"" + username + "\",\"email\":\"" + email + "\",\"password\":\"StrongPass123\"}"))
@@ -68,7 +68,8 @@ class ResumeScreeningTests {
                 .content("{\"identifier\":\"" + username + "\",\"password\":\"StrongPass123\"}"))
                 .andExpect(status().isOk()).andReturn();
         session = (MockHttpSession) login.getRequest().getSession(false);
-        testUser = userRepository.findByEmail(email).orElseThrow();
+        testUser = userRepository.findByEmail(email.toLowerCase(java.util.Locale.ROOT)).orElseThrow();
+        assertEquals(email.toLowerCase(java.util.Locale.ROOT), testUser.getEmail());
     }
 
     @Test
@@ -79,11 +80,64 @@ class ResumeScreeningTests {
         mockMvc.perform(get("/api/candidates")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value(testUser.getUsername()));
+        MvcResult caseInsensitiveLogin = mockMvc.perform(post("/api/auth/login").contentType("application/json")
+                        .content("{\"identifier\":\"" + testUser.getUsername().toUpperCase(java.util.Locale.ROOT)
+                                + "\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isOk()).andReturn();
+        mockMvc.perform(post("/api/auth/logout").session((MockHttpSession) caseInsensitiveLogin.getRequest().getSession(false)))
+                .andExpect(status().isNoContent());
         // Existing email-based login requests remain valid for already registered accounts.
         mockMvc.perform(post("/api/auth/login").contentType("application/json")
                         .content("{\"email\":\"" + testUser.getEmail() + "\",\"password\":\"StrongPass123\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.username").value(testUser.getUsername()));
         mockMvc.perform(post("/api/auth/logout").session(session)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void registerLogoutThenLoginWithSameUsernameAndEmailKeepsBcryptAccount() throws Exception {
+        Long userId = testUser.getId();
+        String savedHash = testUser.getPasswordHash();
+        assertTrue(savedHash.startsWith("$2a$") || savedHash.startsWith("$2b$") || savedHash.startsWith("$2y$"));
+        assertTrue(passwordEncoder.matches("StrongPass123", savedHash));
+
+        mockMvc.perform(post("/api/auth/logout").session(session))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/auth/me").session(session)).andExpect(status().isUnauthorized());
+        assertTrue(session.isInvalid(), "Logout must invalidate the session");
+        User afterLogout = userRepository.findById(userId).orElseThrow();
+        assertEquals(savedHash, afterLogout.getPasswordHash(), "Logout must not alter stored credentials");
+
+        MvcResult usernameLogin = mockMvc.perform(post("/api/auth/login").contentType("application/json")
+                        .content("{\"identifier\":\"" + afterLogout.getUsername() + "\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value(afterLogout.getUsername()))
+                .andReturn();
+        MockHttpSession usernameSession = (MockHttpSession) usernameLogin.getRequest().getSession(false);
+
+        mockMvc.perform(post("/api/auth/logout").session(usernameSession))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post("/api/auth/login").contentType("application/json")
+                        .content("{\"identifier\":\"" + afterLogout.getEmail() + "\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(afterLogout.getEmail()));
+
+        User afterRelogin = userRepository.findById(userId).orElseThrow();
+        assertEquals(savedHash, afterRelogin.getPasswordHash());
+    }
+
+    @Test
+    void incorrectPasswordReturnsGenericUnauthorizedAndDuplicateEmailDoesNotChangeAccount() throws Exception {
+        String savedHash = testUser.getPasswordHash();
+        mockMvc.perform(post("/api/auth/login").contentType("application/json")
+                        .content("{\"identifier\":\"" + testUser.getUsername() + "\",\"password\":\"WrongPass123\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Invalid username/email or password."))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Bad credentials"))));
+        mockMvc.perform(post("/api/auth/register").contentType("application/json")
+                        .content("{\"username\":\"another_user\",\"email\":\"" + testUser.getEmail().toUpperCase(java.util.Locale.ROOT)
+                                + "\",\"password\":\"DifferentPass123\"}"))
+                .andExpect(status().isConflict());
+        assertEquals(savedHash, userRepository.findById(testUser.getId()).orElseThrow().getPasswordHash());
     }
 
     @Test

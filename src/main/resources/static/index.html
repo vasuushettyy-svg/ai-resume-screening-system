@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI-Based Resume Screening System Using Machine Learning</title>
+    <title>TalentScreen | Recruitment Workspace</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link href="/css/styles.css" rel="stylesheet">
@@ -74,6 +74,9 @@
             <a href="#" class="nav-item" data-section="results">
                 <i class="bi bi-bar-chart-line"></i><span>Ranked Results</span>
             </a>
+            <a href="#" class="nav-item" data-section="history">
+                <i class="bi bi-clock-history"></i><span>Screening History</span>
+            </a>
             <a href="#" class="nav-item" data-section="chatbot">
                 <i class="bi bi-chat-square-text"></i><span>Candidate Query Assistant</span>
             </a>
@@ -81,9 +84,9 @@
 
         <div class="sidebar-footer">
             <div class="tech-badge-list">
-                <span class="tech-pill">Java 17 &bull; Spring Boot</span>
-                <span class="tech-pill">Weka ML &bull; OpenNLP</span>
-                <span class="tech-pill">ONNX MiniLM &bull; SQLite</span>
+                <span class="tech-pill">AI-Powered Resume Screening</span>
+                <span class="tech-pill">Intelligent Candidate Matching</span>
+                <span class="tech-pill">Automated Recruitment Analytics</span>
             </div>
         </div>
     </aside>
@@ -97,14 +100,14 @@
                 </button>
                 <div>
                     <h5 id="pageTitle" class="mb-0 fw-semibold">Dashboard</h5>
-                    <small class="text-muted">AI-Based Resume Screening System Using Machine Learning</small>
+                    <small class="text-muted">Recruitment workspace</small>
                 </div>
             </div>
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <span class="small text-muted">Signed in as <strong id="loggedInName"></strong></span>
                 <button id="logoutBtn" class="btn btn-sm btn-outline-secondary"><i class="bi bi-box-arrow-right me-1"></i>Log out</button>
                 <span id="semanticStatusBadge" class="badge rounded-pill text-bg-light border">
-                    <i class="bi bi-diagram-3 me-1 text-primary"></i>Semantic: Ready
+                    <i class="bi bi-stars me-1 text-primary"></i>Intelligent Resume Analysis
                 </span>
             </div>
         </header>
@@ -114,47 +117,61 @@
             <div class="alert alert-info fairness-banner d-flex align-items-start gap-2 mb-4" role="alert">
                 <i class="bi bi-shield-check fs-5 mt-1"></i>
                 <div class="small">
-                    <strong>Decision-Support & Fairness Notice:</strong> Matching scores reflect technical skills, TF-IDF, ONNX semantic embeddings, project/experience alignment, and Weka ML relevance &mdash; <em>not</em> probabilities of hiring success. Sensitive personal attributes and profile photographs (display-only) are excluded from evaluation. Final recruitment decisions remain with human reviewers.
+                    <strong>Recruiter review support:</strong> Suitability scores summarize job-related skills, experience, projects, and resume relevance. They are not probabilities of hiring success or automatic hiring decisions. Personal demographic attributes and profile photos are not used in scoring. Final decisions remain with human reviewers.
                 </div>
             </div>
 
             <!-- 1. DASHBOARD SECTION -->
             <section id="section-dashboard" class="app-section active">
-                <div class="row g-3 mb-4">
-                    <div class="col-md-6 col-xl-3">
+                <div class="section-intro mb-3">
+                    <h2 class="h5 mb-1">Recruitment overview</h2>
+                    <p class="text-muted small mb-0">A clear view of your candidates, job openings, and recent resume analysis.</p>
+                </div>
+                <div class="row g-3 mb-4 dashboard-kpi-grid">
+                    <div class="col-12 col-sm-6 col-xl">
                         <div class="kpi-card">
-                            <div class="kpi-icon bg-primary-subtle text-primary"><i class="bi bi-files"></i></div>
+                            <div class="kpi-icon bg-primary-subtle text-primary"><i class="bi bi-people"></i></div>
                             <div>
-                                <div class="kpi-label">Resumes Uploaded</div>
+                                <div class="kpi-label">Total Candidates</div>
                                 <div id="kpiResumes" class="kpi-value">0</div>
                             </div>
                         </div>
                     </div>
-                    <div class="col-md-6 col-xl-3">
+                    <div class="col-12 col-sm-6 col-xl">
                         <div class="kpi-card">
-                            <div class="kpi-icon bg-success-subtle text-success"><i class="bi bi-person-check"></i></div>
+                            <div class="kpi-icon bg-info-subtle text-info"><i class="bi bi-briefcase"></i></div>
                             <div>
-                                <div class="kpi-label">Screening Records</div>
+                                <div class="kpi-label">Total Jobs</div>
+                                <div id="kpiJobs" class="kpi-value">0</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-sm-6 col-xl">
+                        <div class="kpi-card">
+                            <div class="kpi-icon bg-success-subtle text-success"><i class="bi bi-file-earmark-check"></i></div>
+                            <div>
+                                <div class="kpi-label">Resumes Screened</div>
                                 <div id="kpiScreened" class="kpi-value">0</div>
                             </div>
                         </div>
                     </div>
-                    <div class="col-md-6 col-xl-3">
+                    <div class="col-12 col-sm-6 col-xl">
                         <div class="kpi-card">
-                            <div class="kpi-icon bg-warning-subtle text-warning"><i class="bi bi-trophy"></i></div>
+                            <div class="kpi-icon bg-warning-subtle text-warning"><i class="bi bi-person-check"></i></div>
                             <div>
-                                <div class="kpi-label">Highest-Ranked Candidate</div>
-                                <div id="kpiTopCandidate" class="kpi-value fs-6 text-truncate" style="max-width: 170px;">N/A</div>
-                                <small id="kpiTopScore" class="text-muted">Score: --</small>
+                                <div class="kpi-label">Potential Shortlist</div>
+                                <div id="kpiShortlisted" class="kpi-value">0</div>
+                                <small class="text-muted">Latest run, scores 70+</small>
                             </div>
                         </div>
                     </div>
-                    <div class="col-md-6 col-xl-3">
+                    <div class="col-12 col-sm-6 col-xl">
                         <div class="kpi-card">
-                            <div class="kpi-icon bg-info-subtle text-info"><i class="bi bi-briefcase"></i></div>
+                            <div class="kpi-icon bg-light text-primary"><i class="bi bi-speedometer2"></i></div>
                             <div>
-                                <div class="kpi-label">Saved Job Profiles</div>
-                                <div id="kpiJobs" class="kpi-value">0</div>
+                                <div class="kpi-label">Average Suitability Score</div>
+                                <div id="kpiAverageScore" class="kpi-value">--</div>
+                                <small class="text-muted">Latest run</small>
                             </div>
                         </div>
                     </div>
@@ -164,7 +181,7 @@
                     <div class="col-lg-7">
                         <div class="card shadow-sm border-0 h-100">
                             <div class="card-header bg-white border-bottom d-flex justify-content-between align-items-center">
-                                <span class="fw-semibold"><i class="bi bi-bar-chart-fill me-2 text-primary"></i>Latest Screening Relevance Scores</span>
+                                <span class="fw-semibold"><i class="bi bi-bar-chart-fill me-2 text-primary"></i>Latest Suitability Scores</span>
                                 <button class="btn btn-sm btn-outline-primary" onclick="switchSection('results')">View Full Results</button>
                             </div>
                             <div class="card-body">
@@ -172,7 +189,7 @@
                                     <canvas id="dashboardChart"></canvas>
                                 </div>
                                 <div id="dashboardChartEmpty" class="text-center text-muted py-5 d-none">
-                                    Upload resumes and run a screening to visualize candidate relevance scores.
+                                    Add candidates and a job description to see suitability scores for the latest run.
                                 </div>
                             </div>
                         </div>
@@ -196,15 +213,20 @@
             <section id="section-upload" class="app-section">
                 <div class="card shadow-sm border-0 mb-4">
                     <div class="card-body p-4">
-                        <h6 class="fw-semibold mb-3"><i class="bi bi-cloud-upload me-2 text-primary"></i>Upload Candidate Resumes (PDF & DOCX)</h6>
+                        <h6 class="fw-semibold mb-2"><i class="bi bi-cloud-upload me-2 text-primary"></i>Add Candidate Resumes</h6>
+                        <p class="small text-muted mb-3">Choose text-based PDF or DOCX files. You can select several resumes at once; each file must be 15 MB or smaller.</p>
                         <div id="dropZone" class="drop-zone">
                             <i class="bi bi-file-earmark-medical display-5 text-primary mb-2"></i>
                             <p class="mb-1 fw-medium">Drag and drop multiple PDF or DOCX resumes here</p>
-                            <p class="text-muted small mb-3">Text, skills, education, projects, experience, and display-only portrait photos are extracted automatically</p>
+                            <p class="text-muted small mb-3">Candidate details and relevant experience are organized automatically. Portrait photos are used for display only.</p>
                             <input type="file" id="resumeFilesInput" multiple accept=".pdf,.docx" class="d-none">
                             <button type="button" class="btn btn-primary px-4" onclick="document.getElementById('resumeFilesInput').click()">
                                 <i class="bi bi-folder2-open me-1"></i>Select Files
                             </button>
+                        </div>
+                        <div id="uploadProgress" class="upload-progress mt-3 d-none" role="status" aria-live="polite">
+                            <div class="d-flex align-items-center gap-2 mb-2"><span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span><span>Uploading and analyzing resumes…</span></div>
+                            <div class="progress" aria-label="Resume upload in progress"><div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" style="width: 100%"></div></div>
                         </div>
                         <div id="selectedFilesPreview" class="mt-3 d-none">
                             <div class="d-flex justify-content-between align-items-center mb-2">
@@ -220,8 +242,11 @@
                 </div>
 
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h6 class="fw-semibold mb-0">Uploaded Candidates <span class="badge bg-secondary ms-1" id="candidateCountBadge">0</span></h6>
-                    <span class="small text-muted">Showing extracted resume fields only (no AI scoring applied yet)</span>
+                    <h6 class="fw-semibold mb-0">Candidates <span class="badge bg-secondary ms-1" id="candidateCountBadge">0</span></h6>
+                    <div class="candidate-toolbar">
+                        <label for="candidateSearch" class="visually-hidden">Search candidates</label>
+                        <input id="candidateSearch" class="form-control form-control-sm" type="search" placeholder="Search candidates…">
+                    </div>
                 </div>
                 <div id="candidatesGrid" class="row g-3"></div>
             </section>
@@ -241,7 +266,7 @@
                                 </div>
                                 <div class="mb-3">
                                     <label for="jobDescInput" class="form-label fw-medium">Job Description &amp; Requirements</label>
-                                    <textarea id="jobDescInput" rows="8" class="form-control" placeholder="Paste full job description, required technical skills (Java, Spring Boot, SQLite, Machine Learning, NLP, REST APIs...), experience requirements, and responsibilities..."></textarea>
+                                    <textarea id="jobDescInput" rows="8" class="form-control" placeholder="Describe the role, key skills, responsibilities, and required experience…"></textarea>
                                 </div>
                                 <div class="mb-3">
                                     <div class="d-flex justify-content-between align-items-center mb-1">
@@ -254,16 +279,20 @@
                                 </div>
                                 <div class="d-flex gap-2 flex-wrap">
                                     <button id="saveAndScreenBtn" class="btn btn-primary">
-                                        <i class="bi bi-play-circle me-1"></i>Save JD &amp; Run AI Screening
+                                        <i class="bi bi-play-circle me-1"></i>Save Job &amp; Analyze Resumes
                                     </button>
                                     <button id="saveJobOnlyBtn" class="btn btn-outline-secondary">
                                         <i class="bi bi-bookmark-plus me-1"></i>Save JD Only
                                     </button>
                                 </div>
+                                <div id="screeningFeedback" class="alert d-none mt-3 mb-0" role="status" aria-live="polite"></div>
                                 <div id="screeningProgress" class="mt-3 d-none">
                                     <div class="d-flex align-items-center gap-2 text-primary">
                                         <div class="spinner-border spinner-border-sm" role="status"></div>
-                                        <span class="small fw-medium">Running OpenNLP TF-IDF, ONNX Semantic Embeddings, and Weka ML scoring...</span>
+                                        <div>
+                                            <div class="small fw-semibold">Analyzing Resume...</div>
+                                            <div class="small text-muted">Evaluating skills, work experience, projects, and relevance to the job requirements. Please wait while we calculate the candidate's suitability score.</div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -272,8 +301,10 @@
 
                     <div class="col-lg-5">
                         <div class="card shadow-sm border-0 h-100">
-                            <div class="card-header bg-white fw-semibold">
-                                <i class="bi bi-list-check me-2 text-primary"></i>Saved Job Descriptions
+                            <div class="card-header bg-white d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                                <span class="fw-semibold"><i class="bi bi-list-check me-2 text-primary"></i>Saved Jobs</span>
+                                <label for="jobSearch" class="visually-hidden">Search jobs</label>
+                                <input id="jobSearch" class="form-control form-control-sm job-search" type="search" placeholder="Search jobs…">
                             </div>
                             <div id="savedJobsList" class="list-group list-group-flush">
                                 <div class="p-4 text-center text-muted">No job descriptions saved yet.</div>
@@ -294,18 +325,40 @@
                                 <i class="bi bi-arrow-repeat me-1"></i>Re-screen
                             </button>
                         </div>
+                        <div class="text-end">
                         <button id="exportCsvBtn" class="btn btn-success btn-sm" disabled>
-                            <i class="bi bi-download me-1"></i>Export Screening Results (CSV)
+                            <i class="bi bi-download me-1"></i>Download Results (CSV)
                         </button>
+                        <div id="csvExportFeedback" class="small mt-2" role="status" aria-live="polite"></div>
+                        </div>
                     </div>
                 </div>
+                <div id="screeningCompleteAlert" class="alert alert-success d-none" role="status" aria-live="polite">
+                    <i class="bi bi-check-circle me-2"></i>Resume analysis completed successfully.
+                </div>
+
+                <details class="card scoring-explainer mb-4">
+                    <summary class="card-header bg-white fw-semibold"><i class="bi bi-info-circle me-2 text-primary"></i>How Candidate Scoring Works</summary>
+                    <div class="card-body">
+                        <p class="small text-muted">Each component is scored from 0 to 100. The final suitability score is a weighted average rounded to one decimal place. It supports recruiter review and is not a hiring probability.</p>
+                        <div class="row g-2">
+                            <div class="col-12 col-md-6 col-xl-4"><div class="score-explainer-item"><strong>Required Skills Match <span class="text-primary">30%</span></strong><button type="button" class="score-info" data-bs-toggle="tooltip" data-bs-title="Compares the candidate's extracted skills with the skills identified in the job description." aria-label="About required skills match"><i class="bi bi-info-circle"></i></button><p>How closely the candidate's skills match the role requirements.</p></div></div>
+                            <div class="col-12 col-md-6 col-xl-4"><div class="score-explainer-item"><strong>Overall Job Relevance <span class="text-primary">22%</span></strong><button type="button" class="score-info" data-bs-toggle="tooltip" data-bs-title="Measures similarity between the job description and the candidate's resume summary." aria-label="About overall job relevance"><i class="bi bi-info-circle"></i></button><p>How relevant the resume content is to the job description.</p></div></div>
+                            <div class="col-12 col-md-6 col-xl-4"><div class="score-explainer-item"><strong>Relevant Project Experience <span class="text-primary">15%</span></strong><button type="button" class="score-info" data-bs-toggle="tooltip" data-bs-title="Checks how closely project details relate to the job description and its required skills." aria-label="About project experience"><i class="bi bi-info-circle"></i></button><p>How closely the candidate's projects relate to the role.</p></div></div>
+                            <div class="col-12 col-md-6 col-xl-4"><div class="score-explainer-item"><strong>Keyword Match <span class="text-primary">13%</span></strong><button type="button" class="score-info" data-bs-toggle="tooltip" data-bs-title="Compares relevant terms in the resume and job description." aria-label="About keyword match"><i class="bi bi-info-circle"></i></button><p>How many job-related terms appear in the resume.</p></div></div>
+                            <div class="col-12 col-md-6 col-xl-4"><div class="score-explainer-item"><strong>Work Experience Match <span class="text-primary">10%</span></strong><button type="button" class="score-info" data-bs-toggle="tooltip" data-bs-title="Combines work-section relevance (65%) with alignment to the requested years of experience (35%)." aria-label="About work experience match"><i class="bi bi-info-circle"></i></button><p>How well the candidate's work experience and estimated years align with the role.</p></div></div>
+                            <div class="col-12 col-md-6 col-xl-4"><div class="score-explainer-item"><strong>AI Suitability Assessment <span class="text-primary">10%</span></strong><button type="button" class="score-info" data-bs-toggle="tooltip" data-bs-title="The existing machine-learning model combines the other relevance signals to provide an additional assessment." aria-label="About AI suitability assessment"><i class="bi bi-info-circle"></i></button><p>An additional assessment from the existing machine-learning component.</p></div></div>
+                        </div>
+                        <div class="formula-note mt-3"><strong>Formula:</strong> Suitability Score = (Required Skills Match × 30%) + (Overall Job Relevance × 22%) + (Relevant Project Experience × 15%) + (Keyword Match × 13%) + (Work Experience Match × 10%) + (AI Suitability Assessment × 10%).</div>
+                    </div>
+                </details>
 
                 <!-- Graphical Comparisons -->
                 <div id="resultsChartsRow" class="row g-4 mb-4 d-none">
                     <div class="col-lg-7">
                         <div class="card shadow-sm border-0 h-100">
                             <div class="card-header bg-white fw-semibold">
-                                <i class="bi bi-bar-chart-steps me-2 text-primary"></i>Candidate Score Comparison (All Dimensions)
+                                <i class="bi bi-bar-chart-steps me-2 text-primary"></i>Suitability Score Comparison
                             </div>
                             <div class="card-body">
                                 <div style="height: 300px;"><canvas id="comparisonBarChart"></canvas></div>
@@ -338,19 +391,35 @@
                             <tr>
                                 <th>Rank</th>
                                 <th>Candidate</th>
-                                <th>Overall Score</th>
-                                <th>Skill Match</th>
-                                <th>Semantic</th>
-                                <th>TF-IDF</th>
-                                <th>Weka ML</th>
-                                <th>Matched Skills</th>
-                                <th>Missing Skills</th>
+                                <th>Suitability Score</th>
+                                <th>Required Skills Match</th>
+                                <th>Overall Job Relevance</th>
+                                <th>Keyword Match</th>
+                                <th>AI Suitability Assessment</th>
+                                <th>Matching Skills</th>
+                                <th>Skills to Improve</th>
+                                <th>Screening Date</th>
                                 <th>Action</th>
                             </tr>
                             </thead>
                             <tbody id="resultsTableBody">
-                            <tr><td colspan="10" class="text-center text-muted py-4">Select a screened job profile to view candidate rankings.</td></tr>
+                            <tr><td colspan="11" class="text-center text-muted py-4">Select a job to view candidate results.</td></tr>
                             </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section id="section-history" class="app-section">
+                <div class="section-intro mb-3">
+                    <h2 class="h5 mb-1">Screening History</h2>
+                    <p class="text-muted small mb-0">Review recent resume analysis runs for your saved jobs.</p>
+                </div>
+                <div class="card shadow-sm border-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 history-table">
+                            <thead class="table-light"><tr><th>Top Candidate</th><th>Job Title</th><th>Suitability Score</th><th>Screened Date</th><th>Status</th><th>Candidates Screened</th></tr></thead>
+                            <tbody id="historyTableBody"><tr><td colspan="6" class="text-center text-muted py-4">Loading screening history…</td></tr></tbody>
                         </table>
                     </div>
                 </div>
@@ -362,7 +431,7 @@
                     <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <div>
                             <span class="fw-semibold"><i class="bi bi-chat-square-text me-2 text-primary"></i>Candidate Query Assistant</span>
-                            <div class="small text-muted">Grounded strictly on uploaded resumes and SQLite screening results</div>
+                            <div class="small text-muted">Ask about candidate profiles, skills, experience, qualifications, and screening results.</div>
                         </div>
                         <div class="d-flex align-items-center gap-2">
                             <label for="chatJobSelect" class="small text-muted mb-0">Context Job:</label>
@@ -381,13 +450,13 @@
 
                         <div id="chatMessages" class="chat-messages p-3">
                             <div class="chat-bubble assistant">
-                                <div class="chat-sender">Candidate Query Assistant</div>
-                                <div>Hello! Ask me anything about the uploaded resumes or screening results. Answers are generated directly from extracted resume data and screening metrics stored in SQLite.</div>
+                                <div class="chat-sender">Recruitment Assistant</div>
+                                <div>Hello! I'm your recruitment assistant. I can help you explore candidate profiles, compare skills, understand screening results, and find relevant candidate information.</div>
                             </div>
                         </div>
 
                         <form id="chatForm" class="p-3 border-top bg-white d-flex gap-2">
-                            <input type="text" id="chatInput" class="form-control" placeholder="Ask about candidates, matched skills, missing skills, or score explanations..." required>
+                            <input type="text" id="chatInput" class="form-control" placeholder="Ask about candidate skills, experience, or results…" autocomplete="off" required>
                             <button type="submit" id="chatSendBtn" class="btn btn-primary px-4">
                                 <i class="bi bi-send"></i>
                             </button>
