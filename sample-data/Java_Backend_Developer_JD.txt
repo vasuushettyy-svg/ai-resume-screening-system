@@ -1,0 +1,17 @@
+Job Title: Java Backend Developer
+
+Role Overview:
+We are seeking a B.E. CSE graduate or Junior Java Backend Developer with 1.5+ years of experience (including internships/projects) to design, build, and maintain scalable backend services.
+
+Required Technical Skills:
+- Strong proficiency in Core Java (Java 17) and Object-Oriented Programming
+- Hands-on experience with Spring Boot, Spring Framework, and Hibernate / JPA
+- Designing and consuming REST APIs and Microservices
+- Relational database experience with SQLite, MySQL, or PostgreSQL
+- Build & quality tooling: Maven, Git, JUnit
+- Familiarity with Docker, Linux, and Machine Learning / NLP concepts (Weka or OpenNLP) is a strong plus
+
+Responsibilities:
+- Implement clean, modular RESTful backend services using Spring Boot.
+- Model and persist structured application data in relational databases.
+- Collaborate with frontend teams and write unit/integration tests using JUnit.

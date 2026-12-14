@@ -1,0 +1,14 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Run AI-Based Resume Screening System",
+            "request": "launch",
+            "mainClass": "com.resumescreening.ResumeScreeningApplication",
+            "projectName": "ai-resume-screening-system",
+            "cwd": "${workspaceFolder}",
+            "vmArgs": "-Djava.awt.headless=true"
+        }
+    ]
+}
